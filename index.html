@@ -22,7 +22,7 @@
   <!-- HOME -->
   <section id="homeScreen" class="screen">
     <div class="hero">
-      <h1>Проверь себя<br>перед проверкой</h1>
+      <h1>Проверь себя<br>перед экзаменом</h1>
       <p class="muted">Выберите дисциплину, настройте параметры и режим прохождения.</p>
     </div>
 
@@ -52,6 +52,7 @@
       <button class="mode-card" data-mode="random"><span class="mode-num">03</span><h3>Случайная выборка</h3><p>N случайных вопросов из всей базы.</p></button>
       <button class="mode-card accent" data-mode="exam"><span class="mode-num">04</span><h3>Экзамен на время</h3><p>Как сбалансированный, но с таймером.</p></button>
       <button class="mode-card control" data-mode="control"><span class="mode-num">06</span><h3>Контрольный экзамен</h3><p>20 вопросов, 30 минут, результат уходит преподавателю.</p></button>
+      <button class="mode-card control" data-mode="range"><span class="mode-num">07</span><h3>Экзамен по диапазону</h3><p>Вопросы с номера по номер, 20 минут, результат уходит преподавателю.</p></button>
       <div class="mode-card topic-card" data-mode="topic"><span class="mode-num">05</span><h3>Тренировка по теме</h3><p>Все вопросы одной выбранной темы.</p>
         <select id="topicSelect" aria-label="Тема"></select>
         <button id="topicStart" class="btn btn-primary">Начать</button>
@@ -110,9 +111,16 @@
 <div id="controlModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="controlTitle">
   <form id="controlForm" class="modal-card" novalidate>
     <h2 id="controlTitle">Контрольный экзамен</h2>
-    <p class="muted small">Дисциплина: <b id="controlSubject"></b>. 20 вопросов, 30 минут, варианты перемешаны, правильные ответы — только в конце.</p>
+    <p class="muted small">Дисциплина: <b id="controlSubject"></b>. <span id="controlRules"></span></p>
     <label class="field"><span>ФИО студента</span><input id="studentName" type="text" minlength="5" required placeholder="Иванов Иван Иванович" autocomplete="name"></label>
     <label class="field"><span>Номер группы</span><input id="studentGroup" type="text" required placeholder="Например: 21-ИТ"></label>
+    <div id="rangeFields" class="hidden">
+      <div class="range-row">
+        <label class="field"><span>С вопроса №</span><input id="rangeFrom" type="number" inputmode="numeric" placeholder="13"></label>
+        <label class="field"><span>По вопрос №</span><input id="rangeTo" type="number" inputmode="numeric" placeholder="50"></label>
+      </div>
+      <p id="rangeHint" class="muted small"></p>
+    </div>
     <div class="quiz-actions">
       <button type="button" id="controlCancel" class="btn btn-ghost">Отмена</button>
       <div class="spacer"></div>

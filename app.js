@@ -1,9 +1,11 @@
 "use strict";
 /* Ссылка на веб-приложение Google Apps Script (режим «Контрольный экзамен») */
 const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyQKZhYDZy6NMg1pfjnzMAX1M_FetYTftwZ_iEqsyB5rkwa7j_h9ABnC1dYJE_jK4LVQw/exec';
+/* Ссылка на веб-приложение для режима «Экзамен по диапазону» (другая таблица) */
+const GOOGLE_SCRIPT_URL_RANGE = 'https://script.google.com/macros/s/AKfycbzdla18uSRrvu4ptEefQeOgNExEW48j490F2eD1sT9xARBuGE3LnKCLIef6Hqf-9Bd8hw/exec';
 /* ===== Конфигурация банков тестов: добавляйте новые файлы сюда ===== */
 const BANKS = [
-  { file: "data/questions.json", title: "АЛоВТ" },
+  { file: "data/questions.json", title: "Основы ЭВМ" },
   { file: "data/questions_pssip.json", title: "ПССИП" },
 ];
 
@@ -132,6 +134,7 @@ function startQuiz(mode, topic) {
   if (!state.questions.length) return;
   state.settings = readSettings();
   if (mode === "control") state.settings = { ...state.settings, count: 20, minutes: 30, shuffle: true, instant: false };
+  else if (mode === "range") state.settings = { ...state.settings, minutes: 20, shuffle: true, instant: false };
   else state.student = null;
   state.currentMode = mode; state.currentTopic = topic || null;
   const n = state.settings.count, all = state.questions;
@@ -139,6 +142,7 @@ function startQuiz(mode, topic) {
   if (mode === "full") list = shuffle(all);
   else if (mode === "balanced" || mode === "exam" || mode === "control") list = balancedPick(all, n);
   else if (mode === "random") list = shuffle(all).slice(0, n);
+  else if (mode === "range") list = shuffle(questionsInRange(state.student.from, state.student.to));
   else if (mode === "topic") list = shuffle(all.filter((q) => q.topic === topic));
   if (!list || !list.length) return;
 
@@ -149,7 +153,7 @@ function startQuiz(mode, topic) {
   state.finishReason = "";
   clearInterval(state.timerId);
   $("timer").classList.add("hidden");
-  if (mode === "exam" || mode === "control") {
+  if (mode === "exam" || mode === "control" || mode === "range") {
     state.deadline = state.startTime + state.settings.minutes * 60000;
     $("timer").classList.remove("hidden");
     tick();
@@ -248,7 +252,7 @@ function finishQuiz() {
   renderReview();
   show("resultScreen");
   $("sendStatus").className = "send-status hidden";
-  if (state.currentMode === "control" && state.student) {
+  if ((state.currentMode === "control" || state.currentMode === "range") && state.student) {
     state.payload = {
       timestamp: minskTimestamp(new Date()),
       studentName: state.student.name,
@@ -258,6 +262,7 @@ function finishQuiz() {
       scoreText: `${correct} из ${total} (${percent}%)`,
       timeSpent: formatSpent(Date.now() - state.startTime),
     };
+    if (state.currentMode === "range") { state.payload.rangeFrom = state.student.from; state.payload.rangeTo = state.student.to; }
     sendResults();
   }
 }
@@ -282,7 +287,9 @@ function setSendStatus(kind, html) {
 async function sendResults() {
   setSendStatus("pending", "⏳ Отправка результатов в ведомость...");
   try {
-    await fetch(GOOGLE_SCRIPT_URL, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(state.payload) });
+    const url = state.currentMode === "range" ? GOOGLE_SCRIPT_URL_RANGE : GOOGLE_SCRIPT_URL;
+    if (!url) throw new Error("Не задана ссылка на Google Таблицу");
+    await fetch(url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(state.payload) });
     setSendStatus("ok", "✅ Результаты успешно отправлены преподавателю!");
   } catch (err) {
     console.error(err);
@@ -290,8 +297,21 @@ async function sendResults() {
     $("resendBtn").addEventListener("click", sendResults);
   }
 }
-function openControlModal() {
+function questionsInRange(from, to) {
+  return state.questions.filter((q) => Number(q.id) >= from && Number(q.id) <= to);
+}
+function openControlModal(mode) {
   if (!state.questions.length) return;
+  state.modalMode = mode || "control";
+  const isRange = state.modalMode === "range";
+  const ids = state.questions.map((q) => Number(q.id)).filter((n) => !isNaN(n));
+  $("rangeFrom").min = $("rangeTo").min = Math.min(...ids);
+  $("rangeFrom").max = $("rangeTo").max = Math.max(...ids);
+  $("rangeFields").classList.toggle("hidden", !isRange);
+  $("controlTitle").textContent = isRange ? "Экзамен по диапазону" : "Контрольный экзамен";
+  $("controlRules").textContent = isRange
+    ? `Все вопросы с выбранными номерами (доступны ${Math.min(...ids)}–${Math.max(...ids)}), 20 минут, варианты перемешаны, правильные ответы — только в конце.`
+    : "20 вопросов, 30 минут, варианты перемешаны, правильные ответы — только в конце.";
   $("controlSubject").textContent = BANKS[state.bankIndex].title;
   $("controlModal").classList.remove("hidden");
   validateControlForm();
@@ -299,7 +319,16 @@ function openControlModal() {
 }
 function validateControlForm() {
   const name = $("studentName").value.trim(), group = $("studentGroup").value.trim();
-  $("controlStart").disabled = !(name.length >= 5 && group.length > 0);
+  let ok = name.length >= 5 && group.length > 0, hint = "";
+  if (state.modalMode === "range") {
+    const from = parseInt($("rangeFrom").value, 10), to = parseInt($("rangeTo").value, 10);
+    if (isNaN(from) || isNaN(to)) ok = false;
+    else if (from > to) { ok = false; hint = "Номер «с» не может быть больше номера «по»."; }
+    else if (!questionsInRange(from, to).length) { ok = false; hint = "В этом диапазоне нет вопросов."; }
+    else hint = `Вопросов в диапазоне: ${questionsInRange(from, to).length}`;
+  }
+  $("rangeHint").textContent = hint;
+  $("controlStart").disabled = !ok;
 }
 function renderReview() {
   const onlyErr = $("errorsOnly").checked;
@@ -333,16 +362,17 @@ function init() {
   $("darkToggle").addEventListener("change", (e) => applyTheme(e.target.checked));
   $("themeBtn").addEventListener("click", () => applyTheme(document.documentElement.dataset.theme !== "dark"));
 
-  document.querySelectorAll("button.mode-card").forEach((b) => b.addEventListener("click", () => b.dataset.mode === "control" ? openControlModal() : startQuiz(b.dataset.mode)));
-  ["studentName", "studentGroup"].forEach((id) => $(id).addEventListener("input", validateControlForm));
+  document.querySelectorAll("button.mode-card").forEach((b) => b.addEventListener("click", () => b.dataset.mode === "control" || b.dataset.mode === "range" ? openControlModal(b.dataset.mode) : startQuiz(b.dataset.mode)));
+  ["studentName", "studentGroup", "rangeFrom", "rangeTo"].forEach((id) => $(id).addEventListener("input", validateControlForm));
   $("controlCancel").addEventListener("click", () => $("controlModal").classList.add("hidden"));
   $("controlForm").addEventListener("submit", (e) => {
     e.preventDefault();
     validateControlForm();
     if ($("controlStart").disabled) return;
     state.student = { name: $("studentName").value.trim(), group: $("studentGroup").value.trim() };
+    if (state.modalMode === "range") { state.student.from = parseInt($("rangeFrom").value, 10); state.student.to = parseInt($("rangeTo").value, 10); }
     $("controlModal").classList.add("hidden");
-    startQuiz("control");
+    startQuiz(state.modalMode);
   });
   $("topicStart").addEventListener("click", () => startQuiz("topic", $("topicSelect").value));
 
