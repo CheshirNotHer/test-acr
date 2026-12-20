@@ -5,7 +5,7 @@ const GOOGLE_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyQKZhYDZy6NM
 const GOOGLE_SCRIPT_URL_RANGE = 'https://script.google.com/macros/s/AKfycbzdla18uSRrvu4ptEefQeOgNExEW48j490F2eD1sT9xARBuGE3LnKCLIef6Hqf-9Bd8hw/exec';
 /* ===== Конфигурация банков тестов: добавляйте новые файлы сюда ===== */
 const BANKS = [
-  { file: "data/questions.json", title: "Основы ЭВМ" },
+  { file: "data/questions.json", title: "АЛоВТ" },
   { file: "data/questions_pssip.json", title: "ПССИП" },
 ];
 
