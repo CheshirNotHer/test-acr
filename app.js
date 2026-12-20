@@ -13,7 +13,7 @@ const $ = (id) => document.getElementById(id);
 const state = {
   questions: [], bankIndex: 0, settings: null,
   queue: [], answers: [], currentMode: null, currentTopic: null,
-  selected: null, checked: false, student: null, payload: null, startTime: 0, timerId: null, deadline: 0, finishReason: "",
+  selected: null, checked: false, student: null, practiceRange: null, payload: null, startTime: 0, timerId: null, deadline: 0, finishReason: "",
 };
 
 /* ===== Утилиты ===== */
@@ -136,6 +136,7 @@ function startQuiz(mode, topic) {
   if (mode === "control") state.settings = { ...state.settings, count: 20, minutes: 30, shuffle: true, instant: false };
   else if (mode === "range") state.settings = { ...state.settings, minutes: 20, shuffle: true, instant: false };
   else state.student = null;
+  state.payload = null;
   state.currentMode = mode; state.currentTopic = topic || null;
   const n = state.settings.count, all = state.questions;
   let list;
@@ -143,6 +144,7 @@ function startQuiz(mode, topic) {
   else if (mode === "balanced" || mode === "exam" || mode === "control") list = balancedPick(all, n);
   else if (mode === "random") list = shuffle(all).slice(0, n);
   else if (mode === "range") list = shuffle(questionsInRange(state.student.from, state.student.to));
+  else if (mode === "practiceRange" && state.practiceRange) list = shuffle(questionsInRange(state.practiceRange.from, state.practiceRange.to));
   else if (mode === "topic") list = shuffle(all.filter((q) => q.topic === topic));
   if (!list || !list.length) return;
 
@@ -153,7 +155,7 @@ function startQuiz(mode, topic) {
   state.finishReason = "";
   clearInterval(state.timerId);
   $("timer").classList.add("hidden");
-  if (mode === "exam" || mode === "control" || mode === "range") {
+  if (mode === "exam" || mode === "control" || mode === "range" || mode === "practiceRange") {
     state.deadline = state.startTime + state.settings.minutes * 60000;
     $("timer").classList.remove("hidden");
     tick();
@@ -303,26 +305,34 @@ function questionsInRange(from, to) {
 function openControlModal(mode) {
   if (!state.questions.length) return;
   state.modalMode = mode || "control";
-  const isRange = state.modalMode === "range";
+  const isPractice = state.modalMode === "practiceRange";
+  const isRange = state.modalMode === "range" || isPractice;
+  $("studentNameField").classList.toggle("hidden", isPractice);
+  $("studentGroupField").classList.toggle("hidden", isPractice);
+  $("controlStart").textContent = isPractice ? "Начать тест" : "Начать экзамен";
   const ids = state.questions.map((q) => Number(q.id)).filter((n) => !isNaN(n));
   $("rangeFrom").min = $("rangeTo").min = Math.min(...ids);
   $("rangeFrom").max = $("rangeTo").max = Math.max(...ids);
   $("rangeFields").classList.toggle("hidden", !isRange);
-  $("controlTitle").textContent = isRange ? "Экзамен по диапазону" : "Контрольный экзамен";
-  $("controlRules").textContent = isRange
+  $("controlTitle").textContent = isPractice ? "Тест по диапазону" : isRange ? "Экзамен по диапазону" : "Контрольный экзамен";
+  $("controlRules").textContent = isPractice
+    ? `Номера вопросов: ${Math.min(...ids)}–${Math.max(...ids)}. Проходятся все вопросы выбранного диапазона. Настройка «Количество вопросов» не применяется; время, перемешивание вариантов и проверка — по настройкам сайта. Результат не отправляется преподавателю.`
+    : isRange
     ? `Все вопросы с выбранными номерами (доступны ${Math.min(...ids)}–${Math.max(...ids)}), 20 минут, варианты перемешаны, правильные ответы — только в конце.`
     : "20 вопросов, 30 минут, варианты перемешаны, правильные ответы — только в конце.";
   $("controlSubject").textContent = BANKS[state.bankIndex].title;
   $("controlModal").classList.remove("hidden");
   validateControlForm();
-  $("studentName").focus();
+  $(isPractice ? "rangeFrom" : "studentName").focus();
 }
 function validateControlForm() {
   const name = $("studentName").value.trim(), group = $("studentGroup").value.trim();
-  let ok = name.length >= 5 && group.length > 0, hint = "";
-  if (state.modalMode === "range") {
-    const from = parseInt($("rangeFrom").value, 10), to = parseInt($("rangeTo").value, 10);
-    if (isNaN(from) || isNaN(to)) ok = false;
+  const isPractice = state.modalMode === "practiceRange";
+  let ok = isPractice || (name.length >= 5 && group.length > 0), hint = "";
+  if (state.modalMode === "range" || isPractice) {
+    const from = Number($("rangeFrom").value), to = Number($("rangeTo").value);
+    if (!$("rangeFrom").value || !$("rangeTo").value || !Number.isInteger(from) || !Number.isInteger(to)) ok = false;
+    else if (isPractice && (from < Number($("rangeFrom").min) || to > Number($("rangeTo").max))) { ok = false; hint = `Выберите номера от ${$("rangeFrom").min} до ${$("rangeTo").max}.`; }
     else if (from > to) { ok = false; hint = "Номер «с» не может быть больше номера «по»."; }
     else if (!questionsInRange(from, to).length) { ok = false; hint = "В этом диапазоне нет вопросов."; }
     else hint = `Вопросов в диапазоне: ${questionsInRange(from, to).length}`;
@@ -362,14 +372,17 @@ function init() {
   $("darkToggle").addEventListener("change", (e) => applyTheme(e.target.checked));
   $("themeBtn").addEventListener("click", () => applyTheme(document.documentElement.dataset.theme !== "dark"));
 
-  document.querySelectorAll("button.mode-card").forEach((b) => b.addEventListener("click", () => b.dataset.mode === "control" || b.dataset.mode === "range" ? openControlModal(b.dataset.mode) : startQuiz(b.dataset.mode)));
+  document.querySelectorAll("button.mode-card").forEach((b) => b.addEventListener("click", () => b.dataset.mode === "control" || b.dataset.mode === "range" || b.dataset.mode === "practiceRange" ? openControlModal(b.dataset.mode) : startQuiz(b.dataset.mode)));
   ["studentName", "studentGroup", "rangeFrom", "rangeTo"].forEach((id) => $(id).addEventListener("input", validateControlForm));
   $("controlCancel").addEventListener("click", () => $("controlModal").classList.add("hidden"));
   $("controlForm").addEventListener("submit", (e) => {
     e.preventDefault();
     validateControlForm();
     if ($("controlStart").disabled) return;
-    state.student = { name: $("studentName").value.trim(), group: $("studentGroup").value.trim() };
+    if (state.modalMode === "practiceRange") {
+      state.student = null;
+      state.practiceRange = { from: Number($("rangeFrom").value), to: Number($("rangeTo").value) };
+    } else state.student = { name: $("studentName").value.trim(), group: $("studentGroup").value.trim() };
     if (state.modalMode === "range") { state.student.from = parseInt($("rangeFrom").value, 10); state.student.to = parseInt($("rangeTo").value, 10); }
     $("controlModal").classList.add("hidden");
     startQuiz(state.modalMode);
