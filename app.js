@@ -134,7 +134,7 @@ function startQuiz(mode, topic) {
   if (!state.questions.length) return;
   state.settings = readSettings();
   if (mode === "control") state.settings = { ...state.settings, count: 20, minutes: 30, shuffle: true, instant: false };
-  else if (mode === "range") state.settings = { ...state.settings, minutes: 20, shuffle: true, instant: false };
+  else if (mode === "range") state.settings = { ...state.settings, minutes: 40, shuffle: true, instant: false };
   else state.student = null;
   state.payload = null;
   state.currentMode = mode; state.currentTopic = topic || null;
